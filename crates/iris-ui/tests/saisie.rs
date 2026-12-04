@@ -2083,6 +2083,73 @@ fn un_champ_d_une_ligne_ne_grandit_pas() {
     }
 }
 
+// --- A shorter list starts at its top ---
+
+fn lignes(n: i32) -> ModelRc<iris_ui::ThreadRowData> {
+    ModelRc::new(VecModel::from(
+        (0..n)
+            .map(|i| iris_ui::ThreadRowData {
+                id: i + 1,
+                from: format!("Personne {i}").into(),
+                subject: "Objet".into(),
+                date: "12:05".into(),
+                ..Default::default()
+            })
+            .collect::<Vec<_>>(),
+    ))
+}
+
+fn la_ligne(f: &AppWindow, de: &str) -> testing::ElementHandle {
+    testing::ElementQuery::from_root(f)
+        .match_descendants()
+        .match_accessible_role(testing::AccessibleRole::ListItem)
+        .find_all()
+        .into_iter()
+        .find(|e| e.accessible_label().is_some_and(|l| l.starts_with(de)))
+        .unwrap_or_else(|| panic!("no row from {de} shown"))
+}
+
+fn une_liste_plus_courte_revient_en_haut() {
+    // Done scrolled far down, then To do with a few conversations: the list stayed
+    // scrolled past its new end, its top row half cut and nothing to scroll (7.19.2).
+    let f = fenetre();
+    f.set_rows(lignes(3));
+    let premiere = la_ligne(&f, "Personne 0");
+    let en_haut = premiere.absolute_position().y;
+    let position = centre(&premiere);
+
+    f.set_rows(lignes(200));
+    f.window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
+    for _ in 0..40 {
+        f.window().dispatch_event(WindowEvent::PointerScrolled {
+            position,
+            delta_x: 0.0,
+            delta_y: -300.0,
+        });
+    }
+    let encore = testing::ElementQuery::from_root(&f)
+        .match_descendants()
+        .match_accessible_role(testing::AccessibleRole::ListItem)
+        .find_all()
+        .into_iter()
+        .find(|e| {
+            e.accessible_label()
+                .is_some_and(|l| l.starts_with("Personne 0"))
+        });
+    assert!(
+        encore.is_none_or(|e| e.absolute_position().y < en_haut - 1.0),
+        "the long list scrolled"
+    );
+
+    f.set_rows(lignes(3));
+    let y = la_ligne(&f, "Personne 0").absolute_position().y;
+    assert!(
+        (y - en_haut).abs() < 0.5,
+        "the first row back at the top: {y} against {en_haut}"
+    );
+}
+
 // --- A row's hover buttons ---
 
 fn les_boutons_d_une_ligne_agissent_sur_elle_sans_l_ouvrir() {
@@ -3427,6 +3494,10 @@ fn main() {
         (
             "les_boutons_d_une_ligne_agissent_sur_elle_sans_l_ouvrir",
             les_boutons_d_une_ligne_agissent_sur_elle_sans_l_ouvrir,
+        ),
+        (
+            "une_liste_plus_courte_revient_en_haut",
+            une_liste_plus_courte_revient_en_haut,
         ),
         (
             "un_clic_droit_sous_les_titres_de_jour_vise_la_bonne_ligne",

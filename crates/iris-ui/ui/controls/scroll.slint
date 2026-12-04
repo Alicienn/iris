@@ -35,6 +35,14 @@ export component ScrollView inherits Rectangle {
     /// How far it scrolls; nothing to scroll, no bar.
     property <length> course: f.content-height - f.height;
     property <bool> montre: root.enabled && root.course > 0.5px;
+    // Content made shorter (a long Done scrolled down, then a short To do) keeps the
+    // Flickable where it was, past the new end: the top row showed half cut and nothing
+    // scrolled until another tab came and went (7.19.2). Brought back within reach.
+    changed course => {
+        if (-f.content-y > max(0px, root.course)) {
+            f.content-y = -max(0px, root.course);
+        }
+    }
     property <bool> saisie: barre.has-hover || barre.pressed;
     property <length> piste: root.height - 4px;
     property <length> poignee-h: max(28px, root.piste * root.height / max(1px, f.content-height));

@@ -3,6 +3,11 @@
 What changed in each version of Iris, newest first. Iris shows this same list from the
 **Changelog** button in its status bar.
 
+## 7.19.2 — 2026-12-04
+
+### Fixed
+- A short list opened after scrolling a long one starts at its top again.
+
 ## 7.19.1 — 2026-12-04
 
 ### Fixed

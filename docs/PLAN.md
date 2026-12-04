@@ -1105,3 +1105,6 @@ Plans: `docs/superpowers/plans/2026-10-26-iris-mobile-index.md`.
 - [x] **S60.6** The unread count for the badge and the tray counted on a thread of its
       own, only after the base was written, instead of on the window's thread five
       times a second (7.19.1).
+- [x] **S60.7** A scroll area whose content gets shorter brings its position back within
+      reach (`controls/scroll.slint`): To do after a long Done showed its top row half
+      cut, and nothing scrolled (7.19.2).
