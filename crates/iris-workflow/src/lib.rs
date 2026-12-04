@@ -1320,12 +1320,23 @@ impl Workflow {
     /// Pushes onto a stack that keeps `UNDO_DEPTH` actions, a batch counting as one.
     fn push(&self, pile: &Mutex<Vec<UndoEntry>>, entry: UndoEntry) {
         if let Ok(mut stack) = pile.lock() {
+            // One more entry of the batch on top is still the same action: nothing to
+            // trim. Counting the whole stack for each entry made "Send all to Done" on
+            // a large mailbox quadratic: hours at full CPU, the stack locked, the
+            // window frozen under "Moving…" (7.19.1).
+            let meme_action =
+                entry.group != 0 && stack.last().is_some_and(|e| e.group == entry.group);
             stack.push(entry);
-            while actions_in(&stack) > UNDO_DEPTH {
+            if meme_action {
+                return;
+            }
+            let mut actions = actions_in(&stack);
+            while actions > UNDO_DEPTH {
                 let premier = stack.remove(0);
                 if premier.group != 0 {
                     stack.retain(|e| e.group != premier.group);
                 }
+                actions -= 1;
             }
         }
     }
@@ -1972,6 +1983,34 @@ mod tests {
             f.workflow.set_state(thread, target, t(i as i64)).unwrap();
         }
         assert_eq!(f.workflow.undo_depth(), UNDO_DEPTH);
+    }
+
+    #[test]
+    fn a_huge_batch_is_recorded_in_linear_time() {
+        // "Move all to Done" on a large mailbox: tens of thousands of entries in one
+        // batch. Each one counted the whole stack again, and the move ran for hours.
+        let f = fixture();
+        let thread = f.thread();
+        let debut = std::time::Instant::now();
+        f.workflow.begin_batch();
+        for i in 0..200_000 {
+            f.workflow.record_undo(UndoEntry {
+                thread,
+                state: WorkflowState::Todo,
+                snoozed_until: None,
+                flags: Vec::new(),
+                moves: Vec::new(),
+                at: t(i),
+                group: 0,
+            });
+        }
+        f.workflow.end_batch();
+        assert_eq!(f.workflow.undo_depth(), 1, "one batch, one action");
+        assert!(
+            debut.elapsed() < std::time::Duration::from_secs(10),
+            "took {:?}",
+            debut.elapsed()
+        );
     }
 
     #[test]

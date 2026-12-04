@@ -3,6 +3,11 @@
 What changed in each version of Iris, newest first. Iris shows this same list from the
 **Changelog** button in its status bar.
 
+## 7.19.1 — 2026-12-04
+
+### Fixed
+- Sending a whole mailbox to Done no longer freezes Iris.
+
 ## 7.19.0 — 2026-11-19
 
 ### New

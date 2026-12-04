@@ -1097,3 +1097,6 @@ Plans: `docs/superpowers/plans/2026-10-26-iris-mobile-index.md`.
       emoji; a table's cell found by its width (clicks and Up/Down); the status bar's
       memory and CPU as Task Manager counts them; Space plays Sound, its light easier to
       see (7.19.0).
+- [x] **S60.4** "Send all to Done" on a large mailbox no longer freezes Iris: the undo
+      stack counted itself again for each thread of the batch, quadratic in the
+      mailbox's size; one batch's entries now add in constant time (7.19.1).
