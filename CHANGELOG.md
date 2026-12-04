@@ -7,6 +7,8 @@ What changed in each version of Iris, newest first. Iris shows this same list fr
 
 ### Fixed
 - Sending a whole mailbox to Done no longer freezes Iris.
+- Updates install even when Iris is open in the tray or used by the assistant.
+- The unread badge on the taskbar follows reads, deletes and Mark all as read at once.
 
 ## 7.19.0 — 2026-11-19
 

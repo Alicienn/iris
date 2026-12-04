@@ -2065,7 +2065,12 @@ nothing loops: every sample is synthesised.
 - **The tray.** Closing the window keeps Iris running in the notification area; the only
   way out is Quit. The icon is polled on the main thread every 200 ms rather than through
   callbacks, because a callback from another thread may not touch the window. The unread
-  count in its tooltip is rewritten only when it changes.
+  count in its tooltip is rewritten only when it changes. Since 7.19.1 the count is not
+  read there: the `unread-count` thread (`compter_les_non_lus` in `gui.rs`) checks
+  `Store::writes` (SQLite's `total_changes()`) every 150 ms, counts again only when it
+  moved, and leaves the figure in an atomic the poll reads. Counted on the UI thread five
+  times a second, a pass over every message waited behind each bulk write for the one
+  connection: the window stalled and the badge lagged during *Mark all as read*.
 - **The taskbar badge** (7.5.0, `taskbar.rs`): the same unread count, fed by that 200 ms
   poll, set through `ITaskbarList3::SetOverlayIcon` on the UI thread, only when the
   count or the taskbar's mode changes. Since 7.6.0 it copies the badge Windows draws for

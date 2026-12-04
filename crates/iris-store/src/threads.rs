@@ -318,6 +318,17 @@ impl Store {
         })
     }
 
+    /// How many rows the base has had written since it was opened: a figure that moves
+    /// whenever anything changed, read in an instant. What tells the unread count it
+    /// has to be done again, instead of doing it five times a second.
+    pub fn writes(&self) -> Result<u64> {
+        self.with_conn(|c| {
+            c.query_row("SELECT total_changes()", [], |r| r.get::<_, i64>(0))
+                .map(|n| n as u64)
+                .map_err(|e| sql_err("writes so far", e))
+        })
+    }
+
     /// A few figures for the Home screen, in one pass over the messages: how many
     /// arrived since `today` and since `week`, how many were sent since `week`, and
     /// how many are kept in all. Junk and the bin are left out of the arrivals.
@@ -861,6 +872,23 @@ mod tests {
                 "{plan:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_writes_figure_moves_with_every_change_and_not_with_reads() {
+        // What tells the unread count to count again: it must move on a write, and
+        // stay put while nothing is written.
+        let store = Store::in_memory().unwrap();
+        let avant = store.writes().unwrap();
+        store.unread_count().unwrap();
+        assert_eq!(store.writes().unwrap(), avant, "a read writes nothing");
+        store
+            .create_account(
+                &NewAccount::new("a@example.com", "i", "s"),
+                Timestamp::from_millis(0),
+            )
+            .unwrap();
+        assert!(store.writes().unwrap() > avant);
     }
 
     #[test]

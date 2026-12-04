@@ -1100,3 +1100,8 @@ Plans: `docs/superpowers/plans/2026-10-26-iris-mobile-index.md`.
 - [x] **S60.4** "Send all to Done" on a large mailbox no longer freezes Iris: the undo
       stack counted itself again for each thread of the batch, quadratic in the
       mailbox's size; one batch's entries now add in constant time (7.19.1).
+- [x] **S60.5** The installer closes every `iris.exe` before copying (the bridge, the
+      tray, a second launch kept it locked and the silent update failed) (7.19.1).
+- [x] **S60.6** The unread count for the badge and the tray counted on a thread of its
+      own, only after the base was written, instead of on the window's thread five
+      times a second (7.19.1).

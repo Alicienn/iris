@@ -132,6 +132,55 @@ begin
     if CompareText(ParamStr(I), '/UPDATE') = 0 then
       Result := True;
 end;
+
+{ Whether any iris.exe is running (this user's or not: what cannot be closed is waited
+  for a moment, then left to the Restart Manager). }
+function IrisRunning: Boolean;
+var
+  Locator, Service, Procs: Variant;
+begin
+  Result := False;
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Service := Locator.ConnectServer('.', 'root\CIMV2');
+    Procs := Service.ExecQuery('SELECT ProcessId FROM Win32_Process WHERE Name = ''{#AppExe}''');
+    Result := Procs.Count > 0;
+  except
+  end;
+end;
+
+procedure WaitForIris(Tenths: Integer);
+var
+  I: Integer;
+begin
+  I := 0;
+  while IrisRunning and (I < Tenths) do
+  begin
+    Sleep(100);
+    I := I + 1;
+  end;
+end;
+
+{ Every iris.exe closed before the files are copied. The Restart Manager alone
+  (CloseApplications) closes windows: the assistant's bridge (iris mcp), Iris in the
+  tray and a second launch left waiting have none, kept iris.exe locked, and the silent
+  update failed and Iris reopened in its old version (7.19.1). After "Update now",
+  Iris quits by itself once its mail is sent: it is given a few seconds first. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  if IsUpdate then
+    WaitForIris(100);
+  if IrisRunning then
+  begin
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM {#AppExe}', '', SW_HIDE,
+      ewWaitUntilTerminated, ResultCode);
+    WaitForIris(50);
+  end;
+  Result := '';
+end;
+
 [UninstallRun]
 ; Retirer avant de désinstaller : après, l'exécutable n'est plus là pour le faire, et
 ; les clés resteraient à pointer vers un fichier absent — Windows continuerait de

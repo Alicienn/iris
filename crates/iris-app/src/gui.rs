@@ -593,7 +593,12 @@ pub fn run(options: GuiOptions, prepare: impl FnOnce() -> Result<Services>) -> R
         fenetre.set_tray_available(zone.is_some());
 
         let faible = fenetre.as_weak();
-        let store_zone = Arc::clone(&services.store);
+        // Not counted at all where neither the badge nor the tooltip is drawn.
+        let compte = if cfg!(windows) || zone.is_some() {
+            compter_les_non_lus(&services.store)
+        } else {
+            Arc::new(std::sync::atomic::AtomicU32::new(u32::MAX))
+        };
         let controller_zone = Arc::clone(&controller);
         let minuterie = slint::Timer::default();
         let mut precedent = u32::MAX;
@@ -605,9 +610,11 @@ pub fn run(options: GuiOptions, prepare: impl FnOnce() -> Result<Services>) -> R
             std::time::Duration::from_millis(200),
             move || {
                 // The taskbar's badge (Windows) and the tray's tooltip show the same
-                // figure, read once a turn; not read at all where neither is drawn.
-                let non_lus = (cfg!(windows) || zone.is_some())
-                    .then(|| store_zone.unread_count().unwrap_or(0));
+                // figure, counted on a thread of its own (`compter_les_non_lus`).
+                let non_lus = match compte.load(std::sync::atomic::Ordering::Relaxed) {
+                    u32::MAX => None,
+                    n => Some(n),
+                };
                 if let (Some(n), Some(fenetre)) = (non_lus, faible.upgrade()) {
                     crate::taskbar::show_unread(&fenetre, n);
                 }
@@ -648,10 +655,11 @@ pub fn run(options: GuiOptions, prepare: impl FnOnce() -> Result<Services>) -> R
                 // Le décompte est relu à chaque tour, mais l'infobulle n'est réécrite
                 // que s'il a changé : la réécrire à l'identique fait clignoter la
                 // fenêtre contextuelle de Windows quand la souris est dessus.
-                let unread = non_lus.unwrap_or(0);
-                if unread != precedent {
-                    precedent = unread;
-                    zone.set_unread(unread);
+                if let Some(unread) = non_lus {
+                    if unread != precedent {
+                        precedent = unread;
+                        zone.set_unread(unread);
+                    }
                 }
             },
         );
@@ -919,6 +927,47 @@ fn ecoute_les_boutons_de_la_souris(fenetre: &iris_ui::AppWindow) {
 /// A phone has no mouse buttons to listen to: its Back reaches `nav::system_back`.
 #[cfg(target_os = "android")]
 fn ecoute_les_boutons_de_la_souris(_fenetre: &iris_ui::AppWindow) {}
+
+/// The unread count of the taskbar's badge and the tray's tooltip, kept up to date by a
+/// thread of its own: `u32::MAX` until it is first counted.
+///
+/// It was counted on the window's thread five times a second, a pass over every message
+/// behind the base's one connection: while "Mark all as read" or a run of reads and
+/// deletes wrote, each count waited for them, the window with it, and the badge lagged
+/// (7.19.1). It is now counted only after something was written, and never on the
+/// window's thread.
+fn compter_les_non_lus(store: &Arc<iris_store::Store>) -> Arc<std::sync::atomic::AtomicU32> {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    let compte = Arc::new(AtomicU32::new(u32::MAX));
+    let sortie = Arc::clone(&compte);
+    // Weak: the base closes when the rest of Iris lets it go, and this thread ends.
+    let base = Arc::downgrade(store);
+    let lance = std::thread::Builder::new()
+        .name("unread-count".into())
+        .spawn(move || {
+            let mut vu: Option<u64> = None;
+            loop {
+                let Some(store) = base.upgrade() else {
+                    return;
+                };
+                if let Ok(ecrit) = store.writes() {
+                    if vu != Some(ecrit) {
+                        if let Ok(n) = store.unread_count() {
+                            sortie.store(n.min(u32::MAX - 1), Ordering::Relaxed);
+                            vu = Some(ecrit);
+                        }
+                    }
+                }
+                drop(store);
+                std::thread::sleep(std::time::Duration::from_millis(150));
+            }
+        });
+    if let Err(e) = lance {
+        tracing::warn!(error = %e, "the unread count's thread did not start");
+    }
+    compte
+}
 
 /// Brings the window back from the notification area, or from the taskbar, in front.
 fn montre_la_fenetre(fenetre: &iris_ui::AppWindow) {

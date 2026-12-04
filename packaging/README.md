@@ -20,6 +20,12 @@ as notes. The same version twice publishes nothing, and a pushed tag must match
 `Cargo.toml`. Installed copies see the release within six hours and offer it in one
 click, and the installer runs with `/SILENT /UPDATE`, which reopens Iris afterwards.
 
+Before copying, the installer closes every `iris.exe` itself (`PrepareToInstall` in
+`iris.iss`): after `/UPDATE` it gives Iris ten seconds to quit on its own (it finishes
+sending first), then `taskkill /F /T`. The Restart Manager (`CloseApplications`) only
+closes windows; the assistant's bridge (`iris mcp`), Iris in the tray and a second
+launch left waiting kept the executable locked, and the silent update failed (7.19.1).
+
 Each release also carries `latest.json` (version, installer, size, SHA-256) and
 `latest.json.sig`. The workflow signs the manifest with `openssl pkeyutl -sign -rawin`
 using the Ed25519 key in the `UPDATE_SIGNING_KEY` repository secret (the key in PEM).
