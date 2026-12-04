@@ -2099,14 +2099,32 @@ fn lignes(n: i32) -> ModelRc<iris_ui::ThreadRowData> {
     ))
 }
 
+#[track_caller]
 fn la_ligne(f: &AppWindow, de: &str) -> testing::ElementHandle {
-    testing::ElementQuery::from_root(f)
+    let toutes = testing::ElementQuery::from_root(f)
         .match_descendants()
         .match_accessible_role(testing::AccessibleRole::ListItem)
-        .find_all()
+        .find_all();
+    let vues: Vec<_> = toutes.iter().map(|e| e.accessible_label()).collect();
+    match toutes
         .into_iter()
         .find(|e| e.accessible_label().is_some_and(|l| l.starts_with(de)))
-        .unwrap_or_else(|| panic!("no row from {de} shown"))
+    {
+        Some(e) => e,
+        None => panic!("no row from {de} shown, only {vues:?}"),
+    }
+}
+
+/// A frame or two: the list lays out its new rows, then its `changed` handlers run
+/// (in the window, on the next turn of the event loop; here, when time moves on).
+fn deux_images(f: &AppWindow) {
+    for _ in 0..2 {
+        let _ = testing::ElementQuery::from_root(f)
+            .match_descendants()
+            .match_accessible_role(testing::AccessibleRole::ListItem)
+            .find_all();
+        testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+    }
 }
 
 fn une_liste_plus_courte_revient_en_haut() {
@@ -2119,6 +2137,7 @@ fn une_liste_plus_courte_revient_en_haut() {
     let position = centre(&premiere);
 
     f.set_rows(lignes(200));
+    deux_images(&f);
     f.window()
         .dispatch_event(WindowEvent::PointerMoved { position });
     for _ in 0..40 {
@@ -2143,6 +2162,7 @@ fn une_liste_plus_courte_revient_en_haut() {
     );
 
     f.set_rows(lignes(3));
+    deux_images(&f);
     let y = la_ligne(&f, "Personne 0").absolute_position().y;
     assert!(
         (y - en_haut).abs() < 0.5,
