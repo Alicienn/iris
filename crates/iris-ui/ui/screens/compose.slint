@@ -1228,7 +1228,14 @@ export component ComposePanel inherits Rectangle {
                 corps := TextArea {
                     // A reply or a mailto: link arrives with its recipient: the writing is
                     // what is left to do, from the very top of the field.
-                    init => { if (root.to != "") { self.focus(); } }
+                    // A reply's quote is in the field, under the cursor: writing starts
+                    // above it.
+                    init => {
+                        if (root.to != "") {
+                            self.focus();
+                            self.select(0, 0);
+                        }
+                    }
                     bare: root.tel;
                     accessible-label: "Message";
                     placeholder-text: root.tel ? "Write…" : "Write your message…";

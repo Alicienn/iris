@@ -227,7 +227,31 @@ pub fn message_blocks(rich: &RichText) -> Vec<MessageBlockData> {
                 }
             }
         })
-        .collect()
+        .fold(Vec::new(), fusionner_paragraphes)
+}
+
+/// Plain paragraphs that follow one another, as one block, a blank line between them.
+///
+/// Each block is a text of its own on screen, and a selection cannot run from one text
+/// into the next: a mouse dragged down a message selected one paragraph, often one
+/// line, at a time. Merged, the running text is selected and copied in one sweep.
+/// Headings, quotes, lists, tables, links and emphasis keep their blocks: they are
+/// drawn differently.
+fn fusionner_paragraphes(
+    mut blocs: Vec<MessageBlockData>,
+    bloc: MessageBlockData,
+) -> Vec<MessageBlockData> {
+    let simple = |b: &MessageBlockData| {
+        b.kind.as_str() == "paragraph" && !b.has_link && !b.bold && !b.italic
+    };
+    if simple(&bloc) {
+        if let Some(precedent) = blocs.last_mut().filter(|p| simple(p)) {
+            precedent.text = format!("{}\n\n{}", precedent.text, bloc.text).into();
+            return blocs;
+        }
+    }
+    blocs.push(bloc);
+    blocs
 }
 
 fn join(spans: &[iris_htmlview::Inline]) -> String {
@@ -917,6 +941,35 @@ mod tests {
         assert!(blocs[1].has_link, "a list item with a link");
         assert!(blocs[2].has_link, "a table row with a link");
         assert_eq!(blocs[2].text.as_str(), "Order    Track it");
+    }
+
+    #[test]
+    fn plain_paragraphs_in_a_row_are_one_block_to_select_across() {
+        let rich = RichText {
+            blocks: vec![
+                Block::Paragraph(vec![mot("Bonjour,", None, false)]),
+                Block::Paragraph(vec![mot("Vous êtes étudiant.", None, false)]),
+                Block::Paragraph(vec![mot("Merci.", None, false)]),
+                Block::Quote {
+                    depth: 1,
+                    spans: vec![mot("Cité", None, false)],
+                },
+                Block::Paragraph(vec![mot("Voir", Some("https://example.com"), false)]),
+                Block::Paragraph(vec![mot("Fin", None, false)]),
+            ],
+            blocked_images: 0,
+        };
+        let blocs = message_blocks(&rich);
+        let sortes: Vec<&str> = blocs.iter().map(|b| b.kind.as_str()).collect();
+        assert_eq!(
+            sortes,
+            ["paragraph", "quote", "paragraph", "paragraph"],
+            "a quote and a link keep their blocks"
+        );
+        assert_eq!(
+            blocs[0].text.as_str(),
+            "Bonjour,\n\nVous êtes étudiant.\n\nMerci."
+        );
     }
 
     #[test]

@@ -1531,6 +1531,7 @@ pub fn remplir_conversation(
     // messages qui disparaissent de la colonne partent avec leur mise en page.
     let mut documents: HashMap<i64, CorpsOuvert> = HashMap::new();
 
+    APERCU_A_LA_PLACE.with(|a| a.set(false));
     let vues: Vec<iris_ui::MessageData> = messages
         .iter()
         .map(|message| {
@@ -1598,6 +1599,11 @@ pub fn remplir_conversation(
     }
     CORPS.with(|c| *c.borrow_mut() = documents);
     fenetre.set_messages(ModelRc::new(VecModel::from(vues)));
+    // A downloaded body could not be shown: forget what was drawn, so the next
+    // snapshot tries again instead of finding nothing changed.
+    if APERCU_A_LA_PLACE.with(|a| a.get()) {
+        conversation_rendue().clear();
+    }
 }
 
 /// Un corps mis en page par le moteur complet, et le modèle de ses tuiles.
@@ -2457,6 +2463,11 @@ fn corps_du_message(
     (largeur, echelle): (f32, f32),
 ) -> iris_htmlview::Rendered {
     let apercu = || {
+        // A body that is here and still not shown: the conversation is drawn again at
+        // the next snapshot rather than kept as it is (`remplir_conversation`).
+        if message.body_blob.is_some() {
+            APERCU_A_LA_PLACE.with(|a| a.set(true));
+        }
         iris_htmlview::Rendered::Blocks(iris_htmlview::RichText {
             blocks: vec![iris_htmlview::Block::Paragraph(vec![
                 iris_htmlview::Inline::plain(message.preview.clone()),
@@ -2499,6 +2510,9 @@ fn cle_en_avance(message: i64, distant: bool, largeur: f32, echelle: f32) -> Cle
 }
 
 thread_local! {
+    /// The preview was shown in place of a body that is downloaded: set while a
+    /// conversation is drawn, so that it is drawn again rather than kept so.
+    static APERCU_A_LA_PLACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The body of the conversation under the one read, laid out ahead: Delete shows
     /// that one next, and laying it out then (a newsletter takes a few hundred
     /// milliseconds) left the deleted mail on the right after its row had gone. One
@@ -2605,7 +2619,9 @@ fn corps_prepare(
         return Arc::clone(pret);
     }
     let pret = Arc::new(preparer_corps(blobs, message, allow_remote));
-    if message.body_blob.is_some() {
+    // Only a body laid out is kept. The preview standing in for one that could not be
+    // read was kept too, and the whole mail never showed again until Iris restarted.
+    if matches!(*pret, CorpsPret::Html(..)) {
         let mut prets = corps_prets();
         if !prets.iter().any(|(c, _)| *c == cle) {
             prets.push((cle, Arc::clone(&pret)));
@@ -2695,9 +2711,24 @@ fn preparer_corps(
         return CorpsPret::Apercu;
     };
 
-    let brut = iris_types::BlobId::from_hex(hex)
-        .and_then(|id| blobs.get(id).ok().flatten())
-        .unwrap_or_default();
+    // A body that cannot be read is not an empty one. Read as empty, it parsed to a
+    // message with neither part, and the preview — two hundred characters cut with
+    // "…" — stood in for the whole mail, silently and for as long as Iris ran.
+    let brut = match iris_types::BlobId::from_hex(hex).map(|id| blobs.get(id)) {
+        Some(Ok(Some(octets))) if !octets.is_empty() => octets,
+        Some(Ok(_)) => {
+            tracing::warn!(message = %message.id, "the body is not in the cache: preview shown");
+            return CorpsPret::Apercu;
+        }
+        Some(Err(e)) => {
+            tracing::warn!(message = %message.id, error = %e, "reading the body: preview shown");
+            return CorpsPret::Apercu;
+        }
+        None => {
+            tracing::warn!(message = %message.id, "unreadable body reference: preview shown");
+            return CorpsPret::Apercu;
+        }
+    };
 
     // What is stored is the whole RFC 5322 message: headers, boundaries, every part.
     // It has to be parsed before anything is shown. Handing the raw bytes to the HTML
@@ -3361,8 +3392,12 @@ struct EnReponse {
     autres: Vec<String>,
     /// Reply all is on.
     tous: bool,
-    /// Its earlier messages, newest first, as the composer shows them.
+    /// Its earlier messages, newest first, as the composer shows them. Empty since the
+    /// quote is written into the body, where it can be changed like the rest.
     historique: Vec<iris_ui::QuotedMessageData>,
+    /// The line that opens the quote in the body ("On …, … wrote:"): where what is
+    /// written ends and what is quoted begins, when the reply is sent.
+    entete: String,
 }
 
 thread_local! {
@@ -3474,16 +3509,15 @@ fn ouvrir_reponse(fenetre: &AppWindow, send: &SendService, thread: ThreadIdent, 
             .collect(),
         Err(_) => Vec::new(),
     };
-    let historique: Vec<iris_ui::QuotedMessageData> = send
-        .thread_history(thread)
+    // The message answered, quoted as it will go, written into the body: plain text
+    // that can be changed, cut or added to, not a block that could only be selected.
+    let citation = modele.text_body.replace("\r\n", "\n");
+    let entete = citation
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
         .unwrap_or_default()
-        .into_iter()
-        .map(|m| iris_ui::QuotedMessageData {
-            from: m.from.into(),
-            date: date_citee(m.date).into(),
-            text: m.text.into(),
-        })
-        .collect();
+        .to_string();
 
     // What the window held goes down to a bar of its own first.
     liberer_redaction(fenetre);
@@ -3497,14 +3531,15 @@ fn ouvrir_reponse(fenetre: &AppWindow, send: &SendService, thread: ThreadIdent, 
     fenetre.set_compose_cc(copies.into());
     fenetre.set_compose_bcc(Default::default());
     fenetre.set_compose_subject(modele.subject.as_str().into());
-    fenetre.set_compose_body(Default::default());
+    fenetre.set_compose_body(citation.as_str().into());
     fenetre.set_compose_error(Default::default());
     choisir_expediteur(fenetre, &modele.from.addr);
     let reponse = EnReponse {
         modele,
         tous: tous && !autres.is_empty(),
         autres,
-        historique,
+        historique: Vec::new(),
+        entete,
     };
     montrer_reponse(fenetre, Some(&reponse));
     EN_REPONSE.with(|r| *r.borrow_mut() = Some(reponse));
@@ -3515,11 +3550,39 @@ fn ouvrir_reponse(fenetre: &AppWindow, send: &SendService, thread: ThreadIdent, 
 /// A message written in the composer, threaded as the reply it is: under the
 /// conversation it answers, the message answered quoted under what is written (after
 /// the signature), as every reply was sent.
-fn en_reponse(mut message: iris_smtp::Outgoing, reponse: &EnReponse) -> iris_smtp::Outgoing {
+fn en_reponse(
+    mut message: iris_smtp::Outgoing,
+    reponse: &EnReponse,
+    citation: Option<&str>,
+) -> iris_smtp::Outgoing {
     message.in_reply_to = reponse.modele.in_reply_to.clone();
     message.references = reponse.modele.references.clone();
-    message.text_body.push_str(&reponse.modele.text_body);
+    // The quote as it stands in the body, changed or not, under the signature. Taken
+    // out of the body by the writer: nothing is quoted.
+    if let Some(cite) = citation.filter(|c| !c.trim().is_empty()) {
+        message.text_body.push_str("\r\n\r\n");
+        message
+            .text_body
+            .push_str(&cite.replace("\r\n", "\n").replace('\n', "\r\n"));
+        message.text_body.push_str("\r\n");
+    }
     message
+}
+
+/// A reply's body cut where its quote begins: what was written (signed when sent), and
+/// the quote from its opening line on. No opening line left: all of it is written.
+fn separer_citation(corps: &str, entete: &str) -> (String, Option<String>) {
+    let entete = entete.trim();
+    if entete.is_empty() {
+        return (corps.to_string(), None);
+    }
+    match corps.find(entete) {
+        Some(i) => (
+            corps[..i].trim_end().to_string(),
+            Some(corps[i..].to_string()),
+        ),
+        None => (corps.to_string(), None),
+    }
 }
 
 /// Addresses as the composer's fields take them: plain addresses, comma separated.
@@ -8083,13 +8146,23 @@ pub fn wire_compose(
                 return;
             };
 
+            // A reply, under the conversation it answers. Its quote is in the body,
+            // where it could be changed: cut there, what was written is signed and the
+            // quote, as it now reads, goes under it.
+            let reponse = EN_REPONSE.with(|r| r.borrow().clone());
+            let corps_complet = fenetre.get_compose_body().to_string();
+            let (ecrit, citation) = match &reponse {
+                Some(r) => separer_citation(&corps_complet, &r.entete),
+                None => (corps_complet.clone(), None),
+            };
+
             let brouillon = iris_sync::Draft {
                 account: exp.account,
                 to: fenetre.get_compose_to().to_string(),
                 cc: fenetre.get_compose_cc().to_string(),
                 bcc: fenetre.get_compose_bcc().to_string(),
                 subject: fenetre.get_compose_subject().to_string(),
-                body: fenetre.get_compose_body().to_string(),
+                body: ecrit,
                 attachments: pieces.lock().expect("poisoned attachments").clone(),
             };
 
@@ -8106,13 +8179,11 @@ pub fn wire_compose(
                 return;
             }
 
-            // A reply, under the conversation it answers.
-            let reponse = EN_REPONSE.with(|r| r.borrow().clone());
             let message = match send.compose_full(&brouillon) {
                 Ok(m) => {
                     let m = en_tant_que(m, &exp);
                     match &reponse {
-                        Some(r) => en_reponse(m, r),
+                        Some(r) => en_reponse(m, r, citation.as_deref()),
                         None => m,
                     }
                 }
@@ -8131,7 +8202,8 @@ pub fn wire_compose(
                     brouillon.cc.clone(),
                     brouillon.bcc.clone(),
                     brouillon.subject.clone(),
-                    brouillon.body.clone(),
+                    // The body as it was, its quote with it.
+                    corps_complet.clone(),
                     brouillon.attachments.clone(),
                     fenetre.get_compose_show_cc(),
                     exp.address.clone(),
