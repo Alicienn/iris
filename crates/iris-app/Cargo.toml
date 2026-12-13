@@ -130,8 +130,6 @@ windows-sys = { version = "0.60", features = [
     "Win32_System_Threading",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
-    # The bridge puts SystemRoot back when an assistant starts it without (Winsock).
-    "Win32_System_SystemInformation",
 ] }
 
 [target.'cfg(windows)'.build-dependencies]

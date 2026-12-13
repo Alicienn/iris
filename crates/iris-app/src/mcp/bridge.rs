@@ -26,23 +26,29 @@ const START_WAIT: Duration = Duration::from_secs(22);
 /// from under it. An assistant that starts the bridge with a trimmed environment (the
 /// desktop app's, for one) leaves it out, and then every `connect` fails, while the same
 /// command typed in a terminal works. The bridge would wait out its 22 seconds and
-/// report that "Iris did not answer", with nothing to say why. Put it back, from the
-/// system rather than from a guess, before the first socket.
+/// report that "Iris did not answer", with nothing to say why. Put it back before the
+/// first socket. No unsafe code here: `windir`, else the system drive's `Windows`,
+/// else `C:\Windows`, and only a folder that holds `System32` is taken.
 #[cfg(windows)]
 fn restore_system_root() {
-    use windows_sys::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
+    use std::path::PathBuf;
     if std::env::var_os("SystemRoot").is_some() {
         return;
     }
-    let mut tampon = [0u16; 260];
-    // SAFETY: the buffer is 260 wide, and that is the length handed over.
-    let n =
-        unsafe { GetSystemWindowsDirectoryW(tampon.as_mut_ptr(), tampon.len() as u32) } as usize;
-    if n > 0 && n < tampon.len() {
-        let dossier = String::from_utf16_lossy(&tampon[..n]);
+    let lecteur = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_string());
+    let candidats = [
+        std::env::var_os("windir").map(PathBuf::from),
+        Some(PathBuf::from(format!("{lecteur}\\Windows"))),
+        Some(PathBuf::from("C:\\Windows")),
+    ];
+    if let Some(dossier) = candidats
+        .into_iter()
+        .flatten()
+        .find(|d| d.join("System32").is_dir())
+    {
         std::env::set_var("SystemRoot", &dossier);
         if std::env::var_os("windir").is_none() {
-            std::env::set_var("windir", dossier);
+            std::env::set_var("windir", &dossier);
         }
     }
 }
@@ -68,16 +74,12 @@ pub fn run(paths: &Paths) -> iris_types::Result<()> {
             eprintln!("iris mcp: first attempt failed: {premiere}");
             start_iris();
             let debut = Instant::now();
-            let mut derniere = premiere;
             loop {
                 match connect(&fichier) {
                     Ok(f) => break Ok(f),
-                    Err(e) => derniere = e,
+                    Err(e) if debut.elapsed() > START_WAIT => break Err(e),
+                    Err(_) => std::thread::sleep(Duration::from_millis(300)),
                 }
-                if debut.elapsed() > START_WAIT {
-                    break Err(derniere);
-                }
-                std::thread::sleep(Duration::from_millis(300));
             }
         }
     };
