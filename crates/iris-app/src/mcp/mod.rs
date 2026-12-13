@@ -32,7 +32,7 @@ use serde_json::{json, Value};
 use slint::ComponentHandle;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// What every tool works with.
@@ -67,6 +67,54 @@ pub fn endpoint_path(paths: &crate::paths::Paths) -> std::path::PathBuf {
 
 static CONTEXTE: OnceLock<Arc<Ctx>> = OnceLock::new();
 static SERVEUR: Mutex<Option<Running>> = Mutex::new(None);
+/// Assistants connected right now (their token accepted, the protocol running).
+static CONNECTES: AtomicUsize = AtomicUsize::new(0);
+/// Why the server could not start, while that is so.
+static ECHEC: Mutex<Option<String>> = Mutex::new(None);
+
+/// What the dot at the foot of the window shows (`mcp-state` there).
+const ETAT_OFF: i32 = 0;
+const ETAT_ROUGE: i32 = 1;
+const ETAT_ORANGE: i32 = 2;
+const ETAT_VERT: i32 = 3;
+
+/// The state, from the setting, the server and the assistants connected:
+/// off → no dot; could not start → red; listening, nobody there → orange; an assistant
+/// connected → green.
+fn etat(actif: bool) -> (i32, String) {
+    if !actif {
+        return (ETAT_OFF, String::new());
+    }
+    if let Some(e) = ECHEC.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return (ETAT_ROUGE, format!("Assistant access: could not start ({e})"));
+    }
+    match CONNECTES.load(Ordering::SeqCst) {
+        0 => (
+            ETAT_ORANGE,
+            "Assistant access: on, but no assistant is connected. Restart or reconnect it."
+                .to_string(),
+        ),
+        1 => (ETAT_VERT, "Assistant access: 1 assistant connected".to_string()),
+        n => (ETAT_VERT, format!("Assistant access: {n} assistants connected")),
+    }
+}
+
+/// Tells the window. Called from any thread, whenever one of the three things changed.
+fn publish() {
+    let Some(ctx) = CONTEXTE.get() else {
+        return;
+    };
+    let actif = SERVEUR
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_some()
+        || ECHEC.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+    let (code, texte) = etat(actif);
+    let _ = ctx.window.upgrade_in_event_loop(move |f| {
+        f.set_mcp_state(code);
+        f.set_mcp_state_tip(texte.into());
+    });
+}
 
 /// Called once the window, the services and the outbox exist: keeps what the tools
 /// need, wires the settings' button and starts the server if the setting is on.
@@ -111,6 +159,7 @@ pub fn set_enabled(on: bool) {
     if let Some(ancien) = serveur.take() {
         ancien.stop();
     }
+    *ECHEC.lock().unwrap_or_else(|e| e.into_inner()) = None;
     let statut = if on {
         match Running::start(Arc::clone(ctx)) {
             Ok(r) => {
@@ -121,15 +170,18 @@ pub fn set_enabled(on: bool) {
             }
             Err(e) => {
                 tracing::warn!(error = %e, "starting the MCP server");
+                *ECHEC.lock().unwrap_or_else(|e| e.into_inner()) = Some(e.to_string());
                 format!("Could not start: {e}")
             }
         }
     } else {
         "Off. Assistants cannot reach Iris.".to_string()
     };
+    drop(serveur);
     let _ = ctx.window.upgrade_in_event_loop(move |f| {
         f.set_mcp_status(statut.into());
     });
+    publish();
 }
 
 /// The setup an MCP client takes: this executable, `mcp`, and the data folder when
@@ -185,10 +237,11 @@ impl Running {
                             continue;
                         };
                         if let Ok(copie) = flux.try_clone() {
-                            connexions
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner())
-                                .push(copie);
+                            let mut vivantes =
+                                connexions.lock().unwrap_or_else(|e| e.into_inner());
+                            // Those that left no longer need to be kept to be cut.
+                            vivantes.retain(|c| c.peer_addr().is_ok());
+                            vivantes.push(copie);
                         }
                         let outils = Arc::clone(&outils);
                         let jeton = jeton.clone();
@@ -223,7 +276,16 @@ impl Running {
         {
             let _ = c.shutdown(std::net::Shutdown::Both);
         }
-        let _ = std::fs::remove_file(&self.fichier);
+        // Only our own file: an Iris that is closing must not take away the endpoint
+        // of the one that took over (the assistants would find nothing to connect to).
+        let nous = std::fs::read_to_string(&self.fichier)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| v.get("pid").and_then(Value::as_u64))
+            .is_none_or(|pid| pid == u64::from(std::process::id()));
+        if nous {
+            let _ = std::fs::remove_file(&self.fichier);
+        }
         tracing::info!("MCP server stopped");
     }
 }
@@ -235,11 +297,19 @@ fn client(flux: TcpStream, jeton: &str, outils: &IrisTools) -> std::io::Result<(
     let mut premiere = String::new();
     lecteur.read_line(&mut premiere)?;
     if !same(premiere.trim().as_bytes(), jeton.as_bytes()) {
+        // Close it: the listener keeps a copy of the socket, so dropping ours would
+        // leave a stranger's connection open until Iris quits.
+        let _ = flux.shutdown(std::net::Shutdown::Both);
         return Ok(());
     }
     flux.set_read_timeout(None)?;
     let mut ecrivain = flux;
-    iris_mcp::serve(lecteur, &mut ecrivain, outils)?;
+    CONNECTES.fetch_add(1, Ordering::SeqCst);
+    publish();
+    let fin = iris_mcp::serve(lecteur, &mut ecrivain, outils);
+    CONNECTES.fetch_sub(1, Ordering::SeqCst);
+    publish();
+    fin?;
     ecrivain.flush()
 }
 

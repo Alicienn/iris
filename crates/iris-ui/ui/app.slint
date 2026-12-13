@@ -258,6 +258,9 @@ component StatusBar inherits Rectangle {
     in property <string> version;
     /// A newer version, when one is published. Empty: up to date, or not yet asked.
     in property <string> update-version;
+    /// The AI assistant's access: 0 off (no dot), 1 red, 2 orange, 3 green.
+    in property <int> mcp-state;
+    in property <string> mcp-tip;
 
     callback open-changelog();
     callback open-update();
@@ -393,6 +396,25 @@ component StatusBar inherits Rectangle {
             font-size: 11px;
             color: Tokens.text-secondary;
             vertical-alignment: center;
+        }
+
+        // The assistant's access, at a glance: green an assistant is connected, orange
+        // the server waits for one, red it could not start. Off: nothing to show.
+        if root.mcp-state > 0: Rectangle {
+            width: 20px;
+            // The dot alone says nothing to a screen reader.
+            accessible-role: text;
+            accessible-label: root.mcp-tip;
+            Rectangle {
+                width: 10px;
+                height: 10px;
+                border-radius: 5px;
+                y: (parent.height - self.height) / 2;
+                background: root.mcp-state == 3 ? #2ecc71 : root.mcp-state == 2 ? #f39c12 : #e5484d;
+            }
+            Tooltip {
+                text: root.mcp-tip;
+            }
         }
     }
 }
@@ -773,6 +795,10 @@ export component AppWindow inherits Window {
     in property <bool> mcp-available;
     /// What the toggle's hint says: running, or why not.
     in property <string> mcp-status;
+    /// The dot at the foot of the window: 0 none (access off), 1 red (could not start),
+    /// 2 orange (listening, no assistant connected), 3 green (an assistant is connected).
+    in property <int> mcp-state;
+    in property <string> mcp-state-tip;
     callback mcp-copy-setup();
     in-out property <bool> home-at-startup: true;
     in property <string> system-note;
@@ -3298,6 +3324,8 @@ export component AppWindow inherits Window {
                     syncing: root.syncing;
                     pending-ops: root.pending-ops;
                     update-version: root.update-version;
+                    mcp-state: root.mcp-state;
+                    mcp-tip: root.mcp-state-tip;
                     open-changelog => { root.changelog-open = true; }
                     open-update => { root.update-open = true; }
                 }

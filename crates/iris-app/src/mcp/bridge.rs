@@ -22,49 +22,93 @@ use std::time::{Duration, Instant};
 /// never read why, so the bridge answers (that Iris did not come up) before they give up.
 const START_WAIT: Duration = Duration::from_secs(22);
 
+/// Windows sockets need `SystemRoot` to start: Winsock reads its providers' catalogue
+/// from under it. An assistant that starts the bridge with a trimmed environment (the
+/// desktop app's, for one) leaves it out, and then every `connect` fails, while the same
+/// command typed in a terminal works. The bridge would wait out its 22 seconds and
+/// report that "Iris did not answer", with nothing to say why. Put it back, from the
+/// system rather than from a guess, before the first socket.
+#[cfg(windows)]
+fn restore_system_root() {
+    use windows_sys::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
+    if std::env::var_os("SystemRoot").is_some() {
+        return;
+    }
+    let mut tampon = [0u16; 260];
+    // SAFETY: the buffer is 260 wide, and that is the length handed over.
+    let n = unsafe { GetSystemWindowsDirectoryW(tampon.as_mut_ptr(), tampon.len() as u32) } as usize;
+    if n > 0 && n < tampon.len() {
+        let dossier = String::from_utf16_lossy(&tampon[..n]);
+        std::env::set_var("SystemRoot", &dossier);
+        if std::env::var_os("windir").is_none() {
+            std::env::set_var("windir", dossier);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn restore_system_root() {}
+
 pub fn run(paths: &Paths) -> iris_types::Result<()> {
+    restore_system_root();
     let reglages = crate::settings::Settings::load(paths.settings());
     if !reglages.mcp_enabled {
         return unavailable(
             "Iris's assistant access is off. Ask the user to turn on Settings › System › \
              \"Let an AI assistant use Iris\" in Iris, then reconnect.",
+            None,
         );
     }
 
     let fichier = endpoint_path(paths);
     let flux = match connect(&fichier) {
-        Some(f) => Some(f),
-        None => {
+        Ok(f) => Ok(f),
+        Err(premiere) => {
+            eprintln!("iris mcp: first attempt failed: {premiere}");
             start_iris();
             let debut = Instant::now();
+            let mut derniere = premiere;
             loop {
-                if let Some(f) = connect(&fichier) {
-                    break Some(f);
+                match connect(&fichier) {
+                    Ok(f) => break Ok(f),
+                    Err(e) => derniere = e,
                 }
                 if debut.elapsed() > START_WAIT {
-                    break None;
+                    break Err(derniere);
                 }
                 std::thread::sleep(Duration::from_millis(300));
             }
         }
     };
-    let Some(flux) = flux else {
-        return unavailable(
-            "Iris did not answer. Ask the user to open Iris (and check Settings › System › \
-             \"Let an AI assistant use Iris\"), then reconnect.",
-        );
+    let flux = match flux {
+        Ok(f) => f,
+        // The last reason goes in the message: "did not answer" alone sent people to a
+        // setting that was already on.
+        Err(raison) => {
+            return unavailable(
+                &format!(
+                "Iris did not answer ({raison}). Ask the user to open Iris (and check \
+                 Settings › System › \"Let an AI assistant use Iris\"), then reconnect. \
+                 The status dot at the foot of Iris's window says whether the server runs.",
+                ),
+                Some(fichier),
+            );
+        }
     };
     relay(flux).map_err(iris_types::Error::from)
 }
 
-/// The running server, its token sent.
-fn connect(fichier: &std::path::Path) -> Option<TcpStream> {
-    let Endpoint { port, token } = read_endpoint(fichier)?;
+/// The running server, its token sent; or why not.
+fn connect(fichier: &std::path::Path) -> Result<TcpStream, String> {
+    let Endpoint { port, token } = read_endpoint(fichier)
+        .ok_or_else(|| format!("no readable {}", fichier.display()))?;
     let mut flux =
-        TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(2)).ok()?;
-    flux.write_all(format!("{token}\n").as_bytes()).ok()?;
+        TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(2))
+            .map_err(|e| format!("127.0.0.1:{port}: {e}"))?;
+    flux.write_all(format!("{token}\n").as_bytes())
+        .map_err(|e| format!("sending the key to 127.0.0.1:{port}: {e}"))?;
     let _ = flux.set_nodelay(true);
-    Some(flux)
+    Ok(flux)
 }
 
 /// Iris in the notification area, on its own: closing the assistant must not take it
@@ -132,7 +176,7 @@ fn relay(flux: TcpStream) -> std::io::Result<()> {
 }
 
 /// Speaks MCP itself, with one tool that says why Iris cannot be reached.
-fn unavailable(raison: &str) -> iris_types::Result<()> {
+fn unavailable(raison: &str, fichier: Option<std::path::PathBuf>) -> iris_types::Result<()> {
     eprintln!("iris mcp: {raison}");
     let entree = std::io::stdin().lock();
     let sortie = std::io::stdout();
@@ -141,6 +185,7 @@ fn unavailable(raison: &str) -> iris_types::Result<()> {
         sortie,
         &Unavailable {
             raison: raison.to_string(),
+            fichier,
         },
     )
     .map_err(iris_types::Error::from)
@@ -148,6 +193,8 @@ fn unavailable(raison: &str) -> iris_types::Result<()> {
 
 struct Unavailable {
     raison: String,
+    /// Where Iris's server is found, when the setting is on: asked again at each call.
+    fichier: Option<std::path::PathBuf>,
 }
 
 impl Handler for Unavailable {
@@ -162,6 +209,23 @@ impl Handler for Unavailable {
     }
 
     fn call(&self, _name: &str, _args: &Args) -> ToolResult {
+        // The reason was true when the bridge started. Iris may have come up since:
+        // look again, and say so rather than repeat an answer that went stale.
+        if let Some(fichier) = &self.fichier {
+            match connect(fichier) {
+                Ok(_) => {
+                    return Ok(json!({
+                        "status": "Iris is reachable now. This connection started before it \
+                                   was, so reconnect the assistant's MCP server (in Claude \
+                                   Code: /mcp, then Reconnect) to get Iris's tools.",
+                        "earlier_problem": self.raison,
+                    }));
+                }
+                Err(e) => {
+                    return Err(ToolError::new(format!("{} Now: {e}.", self.raison)));
+                }
+            }
+        }
         Err(ToolError::new(self.raison.clone()))
     }
 
