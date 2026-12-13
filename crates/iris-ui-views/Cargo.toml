@@ -11,6 +11,13 @@ license.workspace = true
 # it is compiled once, never again for iris-ui's unit tests, nor when only iris-ui's
 # Rust changes.
 
+# No test harness of its own: it has no tests, and `cargo test --workspace --lib --tests`
+# compiled the generated code a second time as one, beside the library, both at once
+# under CI's two jobs: LLVM ran out of memory (7.20.0).
+[lib]
+test = false
+doctest = false
+
 # Slint over winit on a desktop; on Android the backend comes from iris-app's own
 # (android-activity), and the interface itself is the same.
 [target.'cfg(not(target_os = "android"))'.dependencies]
