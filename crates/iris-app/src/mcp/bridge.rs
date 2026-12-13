@@ -36,7 +36,8 @@ fn restore_system_root() {
     }
     let mut tampon = [0u16; 260];
     // SAFETY: the buffer is 260 wide, and that is the length handed over.
-    let n = unsafe { GetSystemWindowsDirectoryW(tampon.as_mut_ptr(), tampon.len() as u32) } as usize;
+    let n =
+        unsafe { GetSystemWindowsDirectoryW(tampon.as_mut_ptr(), tampon.len() as u32) } as usize;
     if n > 0 && n < tampon.len() {
         let dossier = String::from_utf16_lossy(&tampon[..n]);
         std::env::set_var("SystemRoot", &dossier);
@@ -87,7 +88,7 @@ pub fn run(paths: &Paths) -> iris_types::Result<()> {
         Err(raison) => {
             return unavailable(
                 &format!(
-                "Iris did not answer ({raison}). Ask the user to open Iris (and check \
+                    "Iris did not answer ({raison}). Ask the user to open Iris (and check \
                  Settings › System › \"Let an AI assistant use Iris\"), then reconnect. \
                  The status dot at the foot of Iris's window says whether the server runs.",
                 ),
@@ -100,8 +101,8 @@ pub fn run(paths: &Paths) -> iris_types::Result<()> {
 
 /// The running server, its token sent; or why not.
 fn connect(fichier: &std::path::Path) -> Result<TcpStream, String> {
-    let Endpoint { port, token } = read_endpoint(fichier)
-        .ok_or_else(|| format!("no readable {}", fichier.display()))?;
+    let Endpoint { port, token } =
+        read_endpoint(fichier).ok_or_else(|| format!("no readable {}", fichier.display()))?;
     let mut flux =
         TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(2))
             .map_err(|e| format!("127.0.0.1:{port}: {e}"))?;

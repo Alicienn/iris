@@ -413,7 +413,7 @@ component StatusBar inherits Rectangle {
                 background: root.mcp-state == 3 ? #2ecc71 : root.mcp-state == 2 ? #f39c12 : #e5484d;
             }
             Tooltip {
-                text: root.mcp-tip;
+                text: @markdown("\{root.mcp-tip}");
             }
         }
     }

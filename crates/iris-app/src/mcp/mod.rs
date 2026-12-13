@@ -86,7 +86,10 @@ fn etat(actif: bool) -> (i32, String) {
         return (ETAT_OFF, String::new());
     }
     if let Some(e) = ECHEC.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-        return (ETAT_ROUGE, format!("Assistant access: could not start ({e})"));
+        return (
+            ETAT_ROUGE,
+            format!("Assistant access: could not start ({e})"),
+        );
     }
     match CONNECTES.load(Ordering::SeqCst) {
         0 => (
@@ -94,8 +97,14 @@ fn etat(actif: bool) -> (i32, String) {
             "Assistant access: on, but no assistant is connected. Restart or reconnect it."
                 .to_string(),
         ),
-        1 => (ETAT_VERT, "Assistant access: 1 assistant connected".to_string()),
-        n => (ETAT_VERT, format!("Assistant access: {n} assistants connected")),
+        1 => (
+            ETAT_VERT,
+            "Assistant access: 1 assistant connected".to_string(),
+        ),
+        n => (
+            ETAT_VERT,
+            format!("Assistant access: {n} assistants connected"),
+        ),
     }
 }
 
@@ -104,10 +113,7 @@ fn publish() {
     let Some(ctx) = CONTEXTE.get() else {
         return;
     };
-    let actif = SERVEUR
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .is_some()
+    let actif = SERVEUR.lock().unwrap_or_else(|e| e.into_inner()).is_some()
         || ECHEC.lock().unwrap_or_else(|e| e.into_inner()).is_some();
     let (code, texte) = etat(actif);
     let _ = ctx.window.upgrade_in_event_loop(move |f| {
@@ -237,8 +243,7 @@ impl Running {
                             continue;
                         };
                         if let Ok(copie) = flux.try_clone() {
-                            let mut vivantes =
-                                connexions.lock().unwrap_or_else(|e| e.into_inner());
+                            let mut vivantes = connexions.lock().unwrap_or_else(|e| e.into_inner());
                             // Those that left no longer need to be kept to be cut.
                             vivantes.retain(|c| c.peer_addr().is_ok());
                             vivantes.push(copie);
