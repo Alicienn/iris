@@ -126,7 +126,8 @@ the Android Keystore holds.
   *To do*, *Waiting*, *Done*); `Ctrl`+`Z` undoes, on the server too.
 - **Reading**: a conversation you open is marked read, on the server too; `R` marks
   it unread, or read again. Double-click a word to select it, triple-click for its
-  paragraph; a selection can start in the margin.
+  paragraph; a selection can start in the margin and runs across paragraphs. **Copy
+  conversation**, left of Reply, puts the whole conversation on the clipboard.
 - **States follow you**: *Waiting* and *Done* are written on the server, so Iris on
   your other computers finds them.
 - **Writing**: address chips, attachments, formatting, signatures, aliases (*Send
@@ -139,8 +140,9 @@ the Android Keystore holds.
 - **Words to a task**: select words in a message, right-click, **Make it a task**; the
   task links back to the message.
 - **Opening Mail** shows *All accounts* and *All folders*; the Inbox is a click away.
-- **Replying**: `Ctrl`+`R`, or `Ctrl`+`Shift`+`R` for everyone; the earlier messages sit
-  in the writing field under what you write, each folding on its own. Click a recipient
+- **Replying**: `Ctrl`+`R`, or `Ctrl`+`Shift`+`R` for everyone; the message you answer
+  is quoted in the writing field under what you write, as text you can change or cut,
+  and your signature goes between the two. Click a recipient
   for their card, with buttons to copy the name and the address.
 - **Trackers**: a message that tries to learn when you read it says so; **Ignore** keeps
   its remote content blocked, **Allow** loads it, and the warning goes either way.
@@ -358,6 +360,10 @@ stop Sound.
 What the assistant changes shows in Iris at once and syncs like your own clicks; a mail
 it sends waits in the outbox for the undo delay. Turning the setting off cuts it off at
 once. Desktop only: there is no assistant access on Android.
+
+A dot at the right of the status bar tells how it stands: green, an assistant is
+connected; orange, Iris waits for one (restart or reconnect the assistant); red, Iris
+could not open its side (the tooltip says why). No dot: the setting is off.
 
 ## Sync between devices
 

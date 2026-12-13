@@ -842,7 +842,16 @@ These rules come from bugs users hit, and each has a scenario in
 - **Compose (7.5.0).** The quoted messages are read-only `QuoteText`s placed under the
   text inside the same `TextArea` (`controls/field.slint`: `after-height`,
   `inner-width`, `@children` in its `ScrollView`); folding one is visual only, so what is
-  sent is unchanged. A recipient chip's click opens a `Popover` answered by
+  sent is unchanged. Since 7.20.0 a reply writes its quote (`Outgoing.text_body` of
+  `reply_prefill`) into the body instead, editable, and the history is left empty; Send
+  cuts the body at the quote's opening line (`separer_citation`, `EnReponse.entete`):
+  what is above is signed by `compose_full`, the quote as it reads goes under it. No
+  opening line left, nothing is quoted.
+- **Reading (7.20.0).** Plain paragraphs that follow one another are one block
+  (`bridge::fusionner_paragraphes`), so a selection runs across them. A body whose blob
+  cannot be read is logged and shown as its preview, never cached (`corps_prepare`
+  keeps only `CorpsPret::Html`), and the conversation's signature is cleared
+  (`APERCU_A_LA_PLACE`) so the next snapshot draws it again. A recipient chip's click opens a `Popover` answered by
   `compose-card-asked` from `contacts_seen` (`Store::contact`, `Contact.last_seen`, no
   migration); it is in `modal-open` and `close-top()`.
 - **Attachments written to disk** get a `Zone.Identifier` stream (`ZoneId=3`), the
@@ -1468,8 +1477,8 @@ shortcuts' `FocusScope`, unless a window is open), and the notice says so on a P
 
 Before that, Send asks when the words speak of an attachment and none is attached
 (7.7.0, `mentions::mentions_attachment`, English and French words, whole words only).
-Only the writing field counts, which never holds a reply's quoted conversation (drawn
-beneath it, added when sending); a pasted quote is skipped too: `>` lines, and
+Only what is written counts: a reply's quote, in the field since 7.20.0, is cut off
+before the check (`separer_citation`); a pasted quote is skipped too: `>` lines, and
 everything from an "On … wrote:", "Le … a écrit :" or forwarded header on. *Send
 anyway* sets `compose-attach-ok` and sends again.
 
@@ -2192,12 +2201,21 @@ per line. The tools are answered by the Iris that is running, not by that proces
   30 s to answer, then report a timeout and never read why; 7.16.1). The setting off: it
   serves MCP itself with one tool, `iris_status`, that says where to turn it on. It
   runs before the log is installed (installing it would rotate the running Iris's log)
-  and writes nothing but the protocol to its standard output.
+  and writes nothing but the protocol to its standard output. It first puts back
+  `SystemRoot` (from `windir`, else the system drive's `Windows`, holding `System32`)
+  when its parent left it out: Winsock cannot start without it, and every `connect`
+  failed while the same command in a terminal worked (the Claude app's Claude Code,
+  7.20.0). Its unavailable answer names the last connect error, and `iris_status` tries
+  again at each call.
 - **The server** (`mcp::Running`) is a `std::net::TcpListener` on 127.0.0.1, port chosen
   by the system, one thread per connection, started and stopped by
   `settings.mcp_enabled` (*Settings › System*). A new random 32-byte token each start;
-  a connection that does not send it within 10 s is closed. Stopping removes the
-  endpoint file and shuts every connection. Tools that wait on the network (a body to
+  a connection that does not send it within 10 s, or sends a wrong one, is shut (the
+  listener keeps a copy of each socket, so dropping it was not enough). Stopping removes
+  the endpoint file only when its `pid` is this process's, and shuts every connection.
+  The state goes to the status bar's dot (`mcp-state`, 7.20.0): off, none; could not
+  start, red; listening with no assistant, orange; an assistant past its token, green
+  (`CONNECTES`, counted per connection). Tools that wait on the network (a body to
   download, a send) block their own thread on the application's runtime: `serve` runs
   each `tools/call` on a thread of its own (answers share one locked writer), so a slow
   call never holds up `ping`, `tools/list` or the next call, and a body download gives

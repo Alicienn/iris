@@ -1108,3 +1108,15 @@ Plans: `docs/superpowers/plans/2026-10-26-iris-mobile-index.md`.
 - [x] **S60.7** A scroll area whose content gets shorter brings its position back within
       reach (`controls/scroll.slint`): To do after a long Done showed its top row half
       cut, and nothing scrolled (7.19.2).
+- [x] **S60.8** `iris mcp` puts `SystemRoot` back before its first socket: started
+      without it (the desktop app's trimmed environment), Winsock failed every connect
+      and the bridge answered "Iris did not answer" with no reason. The reason is now
+      given, `iris_status` tries again, and a dot in the status bar shows the server
+      (green connected, orange waiting, red failed) (7.20.0).
+- [x] **S60.9** A downloaded body that could not be read showed as its preview and was
+      cached so until a restart (`corps_prepare`); the preview is never cached, the
+      conversation is drawn again, and the reason is logged (7.20.0).
+- [x] **S60.10** Reply's quote written into the body, editable; cut at its opening line
+      when sent, signed above it (`separer_citation`). Plain paragraphs in a row are
+      one block, selected in one sweep. Copy conversation, Unsubscribe beside the
+      date, menu headers held to the menu's width (7.20.0).

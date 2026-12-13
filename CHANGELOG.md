@@ -3,6 +3,23 @@
 What changed in each version of Iris, newest first. Iris shows this same list from the
 **Changelog** button in its status bar.
 
+## 7.20.0 — 2026-12-13
+
+### New
+- A dot at the foot of the window says how an AI assistant reaches Iris: green when
+  one is connected, orange when Iris waits for one, red when it could not start.
+- Copy conversation, left of Reply, puts the whole conversation on the clipboard.
+- In a reply, the quoted message is text like the rest: change it, cut it or delete it.
+
+### Improved
+- A drag selects across the paragraphs of a message, not one at a time.
+- Unsubscribe sits on the same line as the date.
+
+### Fixed
+- Claude Code started from the Claude app reaches Iris again, and says why when it cannot.
+- A message showed only its first lines, cut with "…", instead of the whole mail.
+- A long event title stays inside its right-click menu.
+
 ## 7.19.2 — 2026-12-04
 
 ### Fixed
