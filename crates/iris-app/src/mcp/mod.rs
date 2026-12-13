@@ -225,6 +225,7 @@ impl Running {
         let jeton = token()?;
         let fichier = endpoint_path(&ctx.services.paths);
         write_endpoint(&fichier, port, &jeton)?;
+        publish_keyring(port, &jeton);
 
         let arret = Arc::new(AtomicBool::new(false));
         let connexions: Arc<Mutex<Vec<TcpStream>>> = Arc::default();
@@ -291,6 +292,15 @@ impl Running {
         if nous {
             let _ = std::fs::remove_file(&self.fichier);
         }
+        // The same for the copy in the credential store.
+        if read_keyring_raw()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| v.get("pid").and_then(Value::as_u64))
+            .is_some_and(|pid| pid == u64::from(std::process::id()))
+        {
+            use iris_secrets::SecretStore;
+            let _ = trousseau().delete(CLE_TROUSSEAU, iris_secrets::SecretKind::Password);
+        }
         tracing::info!("MCP server stopped");
     }
 }
@@ -336,10 +346,26 @@ fn write_endpoint(fichier: &std::path::Path, port: u16, jeton: &str) -> std::io:
     if let Some(dossier) = fichier.parent() {
         std::fs::create_dir_all(dossier)?;
     }
-    let texte = json!({ "port": port, "token": jeton, "pid": std::process::id() });
     let provisoire = fichier.with_extension("tmp");
-    std::fs::write(&provisoire, texte.to_string())?;
+    std::fs::write(&provisoire, endpoint_text(port, jeton))?;
     std::fs::rename(&provisoire, fichier)
+}
+
+fn endpoint_text(port: u16, jeton: &str) -> String {
+    json!({ "port": port, "token": jeton, "pid": std::process::id() }).to_string()
+}
+
+/// The endpoint also where a packaged app's children read the same as everyone (see
+/// `read_endpoint_keyring`). Not having a credential store is no reason not to serve.
+fn publish_keyring(port: u16, jeton: &str) {
+    use iris_secrets::SecretStore;
+    if let Err(e) = trousseau().set(
+        CLE_TROUSSEAU,
+        iris_secrets::SecretKind::Password,
+        &iris_secrets::Secret::new(endpoint_text(port, jeton)),
+    ) {
+        tracing::warn!(error = %e, "the MCP endpoint in the credential store");
+    }
 }
 
 /// Where the bridge finds the server.
@@ -349,13 +375,44 @@ pub struct Endpoint {
     pub token: String,
 }
 
-pub fn read_endpoint(fichier: &std::path::Path) -> Option<Endpoint> {
-    let texte = std::fs::read_to_string(fichier).ok()?;
-    let v: Value = serde_json::from_str(&texte).ok()?;
+/// The entry of the system's credential store that holds the endpoint, beside the file.
+const CLE_TROUSSEAU: &str = "__iris_mcp_endpoint__";
+
+fn trousseau() -> iris_secrets::KeyringStore {
+    iris_secrets::KeyringStore::new("Iris")
+}
+
+fn read_keyring_raw() -> Option<String> {
+    use iris_secrets::SecretStore;
+    trousseau()
+        .get(CLE_TROUSSEAU, iris_secrets::SecretKind::Password)
+        .ok()
+        .flatten()
+        .map(|s| s.expose().to_string())
+}
+
+fn parse_endpoint(texte: &str) -> Option<Endpoint> {
+    let v: Value = serde_json::from_str(texte).ok()?;
     Some(Endpoint {
         port: u16::try_from(v.get("port")?.as_u64()?).ok()?,
         token: v.get("token")?.as_str()?.to_string(),
     })
+}
+
+pub fn read_endpoint(fichier: &std::path::Path) -> Option<Endpoint> {
+    parse_endpoint(&std::fs::read_to_string(fichier).ok()?)
+}
+
+/// The endpoint from the system's credential store.
+///
+/// The file is not enough: the Claude app is a packaged (MSIX) app, and Windows gives
+/// the programs it starts, `iris mcp` among them, a copy of `%LOCALAPPDATA%` of their
+/// own. A file written there by an Iris started from such a bridge hid the real one
+/// from every bridge after it, even once that Iris was gone: they all knocked at a
+/// dead port while the Iris on screen listened on another. The credential store is
+/// the user's, the same seen from inside a package or out.
+pub fn read_endpoint_keyring() -> Option<Endpoint> {
+    parse_endpoint(&read_keyring_raw()?)
 }
 
 /// Every tool, behind one handler.

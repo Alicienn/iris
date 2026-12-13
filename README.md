@@ -461,7 +461,7 @@ over a choice made before it arrived.
   passwords and its search index from the device.
 - With *Let an AI assistant use Iris* on (off by default), Iris listens on your
   computer only (127.0.0.1) and answers only a program that holds the key it writes in
-  your profile. What the assistant reads is then sent to its AI service: turn it on only
+  your profile and in Windows's credential store (yours alone). What the assistant reads is then sent to its AI service: turn it on only
   for one you trust.
 - On Windows Iris registers the `iris-mail:` link type for your user (so a notification
   can open what it is about); uninstalling removes it.

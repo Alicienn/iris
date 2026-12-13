@@ -3,6 +3,12 @@
 What changed in each version of Iris, newest first. Iris shows this same list from the
 **Changelog** button in its status bar.
 
+## 7.20.1 — 2026-12-13
+
+### Fixed
+- Claude Code started from the Claude app finds the Iris that is open, not an old one
+  that is gone.
+
 ## 7.20.0 — 2026-12-13
 
 ### New

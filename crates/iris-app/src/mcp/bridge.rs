@@ -68,8 +68,14 @@ pub fn run(paths: &Paths) -> iris_types::Result<()> {
     }
 
     let fichier = endpoint_path(paths);
+    let paquet = in_app_package();
     let flux = match connect(&fichier) {
         Ok(f) => Ok(f),
+        // Started from inside an app's package (the Claude app's Claude Code), an Iris
+        // started here would run inside it too: what it writes would go to the
+        // package's own copy of the profile, away from the Iris the user knows, and
+        // its endpoint with it. Not started; the user opens Iris.
+        Err(premiere) if paquet => Err(premiere),
         Err(premiere) => {
             eprintln!("iris mcp: first attempt failed: {premiere}");
             start_iris();
@@ -88,11 +94,17 @@ pub fn run(paths: &Paths) -> iris_types::Result<()> {
         // The last reason goes in the message: "did not answer" alone sent people to a
         // setting that was already on.
         Err(raison) => {
+            let ouvrir = if paquet {
+                "Ask the user to open Iris themselves (it is not started from here: this \
+                 assistant runs inside an app package), and check"
+            } else {
+                "Ask the user to open Iris (and check"
+            };
             return unavailable(
                 &format!(
-                    "Iris did not answer ({raison}). Ask the user to open Iris (and check \
-                 Settings › System › \"Let an AI assistant use Iris\"), then reconnect. \
-                 The status dot at the foot of Iris's window says whether the server runs.",
+                    "Iris did not answer ({raison}). {ouvrir} Settings › System › \"Let an \
+                     AI assistant use Iris\"), then reconnect. The status dot at the foot of \
+                     Iris's window says whether the server runs.",
                 ),
                 Some(fichier),
             );
@@ -102,9 +114,38 @@ pub fn run(paths: &Paths) -> iris_types::Result<()> {
 }
 
 /// The running server, its token sent; or why not.
+///
+/// The credential store first, then the file: a bridge started from inside an app
+/// package reads the package's copy of the file, which can be an old Iris's
+/// (`read_endpoint_keyring`). Each place is tried, so a stale one costs a moment, not
+/// the connection.
 fn connect(fichier: &std::path::Path) -> Result<TcpStream, String> {
-    let Endpoint { port, token } =
-        read_endpoint(fichier).ok_or_else(|| format!("no readable {}", fichier.display()))?;
+    let mut lieux: Vec<Endpoint> = Vec::new();
+    for e in [super::read_endpoint_keyring(), read_endpoint(fichier)]
+        .into_iter()
+        .flatten()
+    {
+        if !lieux.contains(&e) {
+            lieux.push(e);
+        }
+    }
+    if lieux.is_empty() {
+        return Err(format!(
+            "no endpoint in the credential store nor in {}",
+            fichier.display()
+        ));
+    }
+    let mut raisons = Vec::new();
+    for Endpoint { port, token } in lieux {
+        match connect_to(port, &token) {
+            Ok(f) => return Ok(f),
+            Err(e) => raisons.push(e),
+        }
+    }
+    Err(raisons.join("; "))
+}
+
+fn connect_to(port: u16, token: &str) -> Result<TcpStream, String> {
     let mut flux =
         TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(2))
             .map_err(|e| format!("127.0.0.1:{port}: {e}"))?;
@@ -112,6 +153,25 @@ fn connect(fichier: &std::path::Path) -> Result<TcpStream, String> {
         .map_err(|e| format!("sending the key to 127.0.0.1:{port}: {e}"))?;
     let _ = flux.set_nodelay(true);
     Ok(flux)
+}
+
+/// This process runs with an app package's identity: started, directly or not, by a
+/// packaged app (MSIX), whose children see a copy of `%LOCALAPPDATA%` of their own.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn in_app_package() -> bool {
+    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+    const APPMODEL_ERROR_NO_PACKAGE: u32 = 15700;
+    let mut longueur: u32 = 0;
+    // SAFETY: a length of zero and no buffer only asks whether there is a package and
+    // how long its name is; nothing is written but `longueur`.
+    let code = unsafe { GetCurrentPackageFullName(&mut longueur, std::ptr::null_mut()) };
+    code != APPMODEL_ERROR_NO_PACKAGE
+}
+
+#[cfg(not(windows))]
+fn in_app_package() -> bool {
+    false
 }
 
 /// Iris in the notification area, on its own: closing the assistant must not take it

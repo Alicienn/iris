@@ -2207,6 +2207,15 @@ per line. The tools are answered by the Iris that is running, not by that proces
   failed while the same command in a terminal worked (the Claude app's Claude Code,
   7.20.0). Its unavailable answer names the last connect error, and `iris_status` tries
   again at each call.
+- **Inside an app package (7.20.1).** The Claude app is packaged (MSIX): the programs it
+  starts, `iris mcp` among them, carry its identity, and Windows gives them a copy of
+  `%LOCALAPPDATA%` (`Packages\<family>\LocalCache\Local`) that hides the real files
+  once written. An Iris a bridge had started there wrote its endpoint into that copy;
+  gone, it left every later bridge knocking at its dead port. So the server also writes
+  the endpoint to the credential store (`KeyringStore("Iris")`, entry
+  `__iris_mcp_endpoint__`, removed at stop when its `pid` is ours), which packages do
+  not virtualise; the bridge tries it first, then the file. A bridge inside a package
+  (`GetCurrentPackageFullName`) does not start Iris: its writes would stay in the copy.
 - **The server** (`mcp::Running`) is a `std::net::TcpListener` on 127.0.0.1, port chosen
   by the system, one thread per connection, started and stopped by
   `settings.mcp_enabled` (*Settings › System*). A new random 32-byte token each start;

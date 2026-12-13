@@ -1120,3 +1120,8 @@ Plans: `docs/superpowers/plans/2026-10-26-iris-mobile-index.md`.
       when sent, signed above it (`separer_citation`). Plain paragraphs in a row are
       one block, selected in one sweep. Copy conversation, Unsubscribe beside the
       date, menu headers held to the menu's width (7.20.0).
+- [x] **S60.11** The MCP endpoint also in the credential store, read first by the
+      bridge: a bridge started by the Claude app (MSIX) read the package's copy of
+      `cache/mcp-endpoint.json`, left by an Iris that bridge had started inside the
+      package and that was gone, and knocked at a dead port. Inside a package the bridge
+      no longer starts Iris, whose writes would stay in the package's copy (7.20.1).
