@@ -1041,6 +1041,8 @@ export component AppWindow inherits Window {
     callback link-menu-chosen(string);
     /// Every word of a message shown as text, to the clipboard: (message id).
     callback copy-message-text(int);
+    /// The whole conversation shown, as text, to the clipboard.
+    callback copy-conversation();
     // "Make it a task" on words selected in a message: a text body's block, whole, with
     // where the selection runs in it (bytes); empty for a body painted by the engine,
     // whose selection Rust holds.
@@ -3229,6 +3231,7 @@ export component AppWindow inherits Window {
                         mark-done => { root.thread-done(); }
                         to-task => { root.thread-to-task(root.selected-thread); }
                         reply(tous) => { root.reply-requested(tous); }
+                        copy-conversation => { root.copy-conversation(); }
                         reply-menu(droite, bx, by, bw, bh) => {
                             root.reader-menu-x = droite;
                             root.reader-menu-y = by;

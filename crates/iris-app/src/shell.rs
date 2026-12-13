@@ -1831,6 +1831,21 @@ pub fn wire_body_tiles(fenetre: &AppWindow) {
         }
     });
 
+    // The whole conversation, every message under its sender and date, to the clipboard.
+    let faible = fenetre.as_weak();
+    fenetre.on_copy_conversation(move || {
+        let Some(f) = faible.upgrade() else {
+            return;
+        };
+        match conversation_text(&f) {
+            Some(texte) => {
+                f.invoke_copy_text(texte.into());
+                f.set_status("Conversation copied.".into());
+            }
+            None => f.set_status("Nothing to copy in this conversation.".into()),
+        }
+    });
+
     fenetre.on_body_tile_released(|message, index| {
         CORPS.with(|c| {
             let corps = c.borrow();
@@ -1967,6 +1982,38 @@ pub(crate) fn message_text(fenetre: &AppWindow, message: i32) -> Option<String> 
         .collect::<Vec<_>>()
         .join("\n\n");
     (!texte.is_empty()).then_some(texte)
+}
+
+/// Every message of the conversation on show, oldest first as the thread lists them:
+/// the sender, the date, then the words. A message painted by the full engine has no
+/// text blocks, so its preview stands in, rather than a header over nothing.
+pub(crate) fn conversation_text(fenetre: &AppWindow) -> Option<String> {
+    let parts: Vec<String> = fenetre
+        .get_messages()
+        .iter()
+        .filter_map(|m| {
+            let mots = m
+                .blocks
+                .iter()
+                .map(|b| b.text.to_string())
+                .filter(|t| !t.trim().is_empty())
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            let mots = if mots.is_empty() {
+                m.preview.to_string()
+            } else {
+                mots
+            };
+            let de = if m.from_address.is_empty() || m.from_address == m.from {
+                m.from.to_string()
+            } else {
+                format!("{} <{}>", m.from, m.from_address)
+            };
+            let entete = format!("{de}\n{}", m.date);
+            (!mots.trim().is_empty()).then(|| format!("{entete}\n\n{mots}"))
+        })
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("\n\n----------\n\n"))
 }
 
 /// What "Copy" puts on the clipboard for a link: a web address whole, a `mailto:` as

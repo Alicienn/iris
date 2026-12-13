@@ -1248,6 +1248,8 @@ export component ConversationView inherits VerticalLayout {
     callback unsubscribe(int);
     callback archive();
     callback delete-thread();
+    /// Every message of the conversation, as text, to the clipboard.
+    callback copy-conversation();
     callback toggle-star();
     /// The snooze menu, and where its top left goes (in the window).
     callback snooze-menu(length, length);
@@ -1561,10 +1563,6 @@ export component ConversationView inherits VerticalLayout {
                                         horizontal-stretch: 1;
                                         y: 1px;
                                     }
-                                    if message.unsubscribe > 0: UnsubscribeLink {
-                                        state: message.unsubscribe;
-                                        confirmed => { root.unsubscribe(message.id); }
-                                    }
                                 }
                                 // Each recipient takes a right-click of their own.
                                 if message.to != "": Rectangle {
@@ -1618,6 +1616,18 @@ export component ConversationView inherits VerticalLayout {
                                 vertical-alignment: center;
                                 overflow: elide;
                                 horizontal-stretch: 1;
+                            }
+
+                            // Beside the date, on its line: the link used to sit with the
+                            // sender's address, a line above the date's.
+                            if message.expanded && message.unsubscribe > 0: Rectangle {
+                                width: desabonner.preferred-width;
+                                desabonner := UnsubscribeLink {
+                                    y: (parent.height - self.height) / 2;
+                                    height: self.preferred-height;
+                                    state: message.unsubscribe;
+                                    confirmed => { root.unsubscribe(message.id); }
+                                }
                             }
 
                             Text {
@@ -1782,6 +1792,15 @@ export component ConversationView inherits VerticalLayout {
                 spacing: 2px;
                 alignment: end;
 
+                // The whole conversation, as text, to the clipboard: left of Reply, the
+                // same height and kind, so the two sit on one line.
+                Button {
+                    text: "Copy conversation";
+                    icon: Icons.copy;
+                    label: "Copy the whole conversation to the clipboard";
+                    clicked => { root.copy-conversation(); }
+                }
+                Rectangle { width: 6px; }
                 repondre := Button {
                     text: "Reply";
                     icon: Icons.reply;

@@ -108,7 +108,10 @@ export component MenuHeader inherits Rectangle {
     height: root.grand ? 44px : 24px;
     Text {
         x: root.grand ? 16px : 9px;
+        // Held to the menu's width: an event's long title ran out of its frame.
+        width: parent.width - self.x - (root.grand ? 16px : 9px);
         height: parent.height;
+        overflow: elide;
         text: root.text;
         font-family: root.grand ? Tokens.font-display : Tokens.font-family;
         font-size: root.grand ? 18px : 12px;
